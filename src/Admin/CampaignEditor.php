@@ -146,7 +146,7 @@ final class CampaignEditor {
 		$end = (int) get_post_meta( $campaignId, Meta::END_AT, true );
 		$archived = (bool) get_post_meta( $campaignId, Meta::ARCHIVED, true );
 		?>
-		<div class="wrap woo-campaign-editor-shell">
+		<div class="wrap nowcastf-editor-shell woo-campaign-editor-shell">
 			<form id="nowcastf-editor-form" method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
 				<input type="hidden" name="action" value="nowcastf_save_editor">
 				<input type="hidden" name="campaign_id" value="<?php echo esc_attr( (string) $campaignId ); ?>">
@@ -272,7 +272,7 @@ final class CampaignEditor {
 
 	private function renderCreateForm(): void {
 		?>
-		<div class="wrap woo-campaign-editor-shell">
+		<div class="wrap nowcastf-editor-shell woo-campaign-editor-shell">
 			<h1><?php esc_html_e( 'Create Campaign', 'now-campaign-storefronts' ); ?></h1>
 			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
 				<input type="hidden" name="action" value="<?php echo esc_attr( self::CREATE_ACTION ); ?>">
