@@ -240,6 +240,17 @@ final class CampaignEditor {
 								<div><span><?php esc_html_e( 'Refunded orders', 'now-campaign-storefronts' ); ?></span><strong><?php echo esc_html( number_format_i18n( (int) ( $report['refunded_orders'] ?? 0 ) ) ); ?></strong></div>
 							</div>
 						</section>
+
+						<section class="nowcastf-editor-card nowcastf-store-promo">
+							<div class="nowcastf-editor-card-heading compact">
+								<div>
+									<span class="nowcastf-editor-eyebrow"><?php esc_html_e( 'NOW Store', 'now-campaign-storefronts' ); ?></span>
+									<h2><?php esc_html_e( 'Give your work its own branded website', 'now-campaign-storefronts' ); ?></h2>
+									<p><?php esc_html_e( 'Let AI draft a page with your photos, brand story, and products first. Review it, then decide whether to publish.', 'now-campaign-storefronts' ); ?></p>
+									<p><a href="https://nowstore.app/" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Discover NOW Store', 'now-campaign-storefronts' ); ?></a></p>
+								</div>
+							</div>
+						</section>
 					</aside>
 				</div>
 			</form>
@@ -557,9 +568,9 @@ final class CampaignEditor {
 			'sections' => $sectionState,
 			'products' => $productState,
 			'layouts' => [
-				'quick_order' => [ 'label' => __( 'Quick Order', 'now-campaign-storefronts' ), 'description' => __( 'Expand products and variation quantities for fast multi-item ordering.', 'now-campaign-storefronts' ) ],
-				'editorial' => [ 'label' => __( 'Editorial', 'now-campaign-storefronts' ), 'description' => __( 'Prioritize larger imagery and copy for featured products.', 'now-campaign-storefronts' ) ],
-				'compact_grid' => [ 'label' => __( 'Compact Grid', 'now-campaign-storefronts' ), 'description' => __( 'Use a compact card grid for add-ons and smaller items.', 'now-campaign-storefronts' ) ],
+				'quick_order' => [ 'label' => 'Quick Order', 'description' => __( 'Expand products and variation quantities for fast multi-item ordering.', 'now-campaign-storefronts' ) ],
+				'editorial' => [ 'label' => 'Editorial', 'description' => __( 'Prioritize larger imagery and copy for featured products.', 'now-campaign-storefronts' ) ],
+				'compact_grid' => [ 'label' => 'Compact Grid', 'description' => __( 'Use a compact card grid for add-ons and smaller items.', 'now-campaign-storefronts' ) ],
 			],
 			'i18n' => [
 				'untitledSection' => __( 'Untitled product section', 'now-campaign-storefronts' ),
@@ -581,16 +592,7 @@ final class CampaignEditor {
 				'productLayout' => __( 'Product layout', 'now-campaign-storefronts' ),
 				'productLayoutHelp' => __( 'The layout applies to the entire section to keep its presentation consistent.', 'now-campaign-storefronts' ),
 				'products' => __( 'Products', 'now-campaign-storefronts' ),
-				'productAuthorityHelp' => __( 'Campaign items store only campaign price, remaining quantity, campaign copy, and display status. WooCommerce remains authoritative for name, image, and stock.', 'now-campaign-storefronts' ),
-				'remainingQuantity' => __( 'Remaining quantity', 'now-campaign-storefronts' ),
-				'remainingQuantityHelp' => __( 'Units this Campaign can still sell. Leave empty for no Campaign limit; enter 0 to mark it sold out. WooCommerce stock still applies.', 'now-campaign-storefronts' ),
-				'quotaReviewWarning' => __( 'This saved number came from the old cumulative sales limit. It is shown for reference only, and Campaign checkout stays blocked for this item until you explicitly confirm the remaining quantity.', 'now-campaign-storefronts' ),
-				'quotaReviewConfirm' => __( 'Confirm this remaining quantity', 'now-campaign-storefronts' ),
-				'invalidRemainingQuantity' => __( 'Remaining quantity must be a whole number of 0 or more, or empty for no Campaign limit. Review the highlighted Campaign item before saving.', 'now-campaign-storefronts' ),
-				/* translators: %s: Campaign product name. */
-				'quotaConfirmationRequired' => __( 'Review and confirm the remaining quantity for "%s" before saving this change.', 'now-campaign-storefronts' ),
-				'campaignPrice' => __( 'Campaign Price', 'now-campaign-storefronts' ),
-				'unlimited' => __( 'Unlimited', 'now-campaign-storefronts' ),
+				'productAuthorityHelp' => __( 'Campaign items store only campaign price, campaign copy, and display status. WooCommerce remains authoritative for name, image, and stock.', 'now-campaign-storefronts' ),
 				'displayStatus' => __( 'Display status', 'now-campaign-storefronts' ),
 				'visible' => __( 'Visible', 'now-campaign-storefronts' ),
 				'hidden' => __( 'Hidden', 'now-campaign-storefronts' ),
