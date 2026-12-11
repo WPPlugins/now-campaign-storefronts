@@ -24,6 +24,12 @@ final class CampaignEditor {
 	private const AJAX_NONCE_ACTION = 'nowcastf_editor_ajax';
 	private const CREATE_ACTION = 'nowcastf_create_editor';
 
+	/**
+	 * Largest Campaign remaining quantity a PHP integer can represent; the
+	 * database column is BIGINT UNSIGNED, so only the runtime int bound limits it.
+	 */
+	private const MAX_REMAINING_QUANTITY = PHP_INT_MAX;
+
 	public function __construct(
 		private CampaignRepository $campaigns,
 		private CampaignService $campaignService,
@@ -163,7 +169,7 @@ final class CampaignEditor {
 							<div class="nowcastf-editor-kicker"><?php esc_html_e( 'Campaign', 'now-campaign-storefronts' ); ?> · #<?php echo esc_html( (string) $campaignId ); ?></div>
 							<h1><?php echo esc_html( $campaign->post_title ); ?></h1>
 						</div>
-						<span class="nowcastf-editor-status is-<?php echo esc_attr( $status ); ?>"><span></span><?php echo esc_html( ucfirst( $status ) ); ?></span>
+						<span class="nowcastf-editor-status is-<?php echo esc_attr( $status ); ?>"><span></span><?php echo esc_html( $this->campaignService->statusText( $status ) ); ?></span>
 					</div>
 					<div class="nowcastf-editor-actions">
 						<?php if ( 'publish' === $campaign->post_status && ! $archived ) : ?><a class="button" target="_blank" rel="noopener" href="<?php echo esc_url( get_permalink( $campaignId ) ); ?>"><?php esc_html_e( 'Preview', 'now-campaign-storefronts' ); ?></a><?php endif; ?>
@@ -218,7 +224,8 @@ final class CampaignEditor {
 							<label class="nowcastf-editor-field"><span><?php esc_html_e( 'Status', 'now-campaign-storefronts' ); ?></span><select name="campaign_post_status"><option value="draft" <?php selected( $campaign->post_status, 'draft' ); ?>><?php esc_html_e( 'Draft', 'now-campaign-storefronts' ); ?></option><option value="publish" <?php selected( $campaign->post_status, 'publish' ); ?>><?php esc_html_e( 'Published', 'now-campaign-storefronts' ); ?></option></select></label>
 							<label class="nowcastf-editor-field"><span><?php esc_html_e( 'Start time', 'now-campaign-storefronts' ); ?></span><input type="datetime-local" name="campaign_start_at" value="<?php echo esc_attr( $this->formatTimestamp( $start ) ); ?>"></label>
 							<label class="nowcastf-editor-field"><span><?php esc_html_e( 'End time', 'now-campaign-storefronts' ); ?></span><input type="datetime-local" name="campaign_end_at" value="<?php echo esc_attr( $this->formatTimestamp( $end ) ); ?>"></label>
-							<label class="nowcastf-editor-archive"><input type="checkbox" name="campaign_archived" value="1" <?php checked( $archived ); ?>><span><strong><?php esc_html_e( 'Archive campaign', 'now-campaign-storefronts' ); ?></strong><small><?php esc_html_e( 'Archived campaigns no longer allow checkout at campaign prices, while historical order attribution is preserved.', 'now-campaign-storefronts' ); ?></small></span></label>
+							<p class="description"><?php esc_html_e( 'The campaign is active from the start time through the end time. Leave a field empty for no bound.', 'now-campaign-storefronts' ); ?></p>
+							<label class="nowcastf-editor-archive"><input type="checkbox" name="campaign_archived" value="1" <?php checked( $archived ); ?>><span><strong><?php esc_html_e( 'Pause campaign sales', 'now-campaign-storefronts' ); ?></strong><small><?php esc_html_e( 'Paused campaigns immediately stop campaign checkout while preserving historical order attribution.', 'now-campaign-storefronts' ); ?></small></span></label>
 						</section>
 
 						<section class="nowcastf-editor-card">
@@ -229,6 +236,8 @@ final class CampaignEditor {
 								<div><span><?php esc_html_e( 'Units', 'now-campaign-storefronts' ); ?></span><strong><?php echo esc_html( number_format_i18n( $report['units'] ) ); ?></strong></div>
 								<div><span><?php esc_html_e( 'Discount', 'now-campaign-storefronts' ); ?></span><strong><?php echo wp_kses_post( wc_price( $report['discount'] ) ); ?></strong></div>
 								<div><span><?php esc_html_e( 'Refund', 'now-campaign-storefronts' ); ?></span><strong><?php echo wp_kses_post( wc_price( $report['refund'] ) ); ?></strong></div>
+								<div><span><?php esc_html_e( 'Cancelled orders', 'now-campaign-storefronts' ); ?></span><strong><?php echo esc_html( number_format_i18n( (int) ( $report['cancelled_orders'] ?? 0 ) ) ); ?></strong></div>
+								<div><span><?php esc_html_e( 'Refunded orders', 'now-campaign-storefronts' ); ?></span><strong><?php echo esc_html( number_format_i18n( (int) ( $report['refunded_orders'] ?? 0 ) ) ); ?></strong></div>
 							</div>
 						</section>
 					</aside>
@@ -305,16 +314,43 @@ final class CampaignEditor {
 		$content = wp_kses_post( wp_unslash( $_POST['campaign_description'] ?? '' ) );
 		$postStatus = 'publish' === sanitize_key( (string) ( $_POST['campaign_post_status'] ?? 'draft' ) ) ? 'publish' : 'draft';
 
-		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Validated via decodeJsonArray() and sanitized per field with sanitizeSectionsPayload() (including wp_kses_post for rich description).
-		$rawSections = isset( $_POST['sections_json'] ) ? wp_unslash( (string) $_POST['sections_json'] ) : '[]';
-		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Validated via decodeJsonArray() and sanitized per field with sanitizeProductsPayload() (including wp_kses_post for rich campaign_copy).
-		$rawProducts = isset( $_POST['products_json'] ) ? wp_unslash( (string) $_POST['products_json'] ) : '[]';
-		$sections = $this->sanitizeSectionsPayload( $this->decodeJsonArray( $rawSections ) );
-		$products = $this->sanitizeProductsPayload( $this->decodeJsonArray( $rawProducts ) );
+		// Empty optional payloads mean the editor never initialized. Only an
+		// explicit JSON value may clear stored data, and structural payloads
+		// must still decode as a list of valid row objects.
+		$rawSections = $this->optionalJsonField( 'sections_json' );
+		$sections    = null === $rawSections ? null : $this->sanitizeSectionsPayload( $this->decodeJsonRows( $rawSections, [ 'client_key' ] ) );
+		$rawProducts = $this->optionalJsonField( 'products_json' );
+		$products    = null === $rawProducts ? null : $this->sanitizeProductsPayload( $this->decodeJsonRows( $rawProducts, [ 'saleable_id', 'section_key' ] ) );
 
-		if ( isset( $_POST['section_design_json'] ) ) {
-			$rawSectionDesign = sanitize_text_field( wp_unslash( (string) $_POST['section_design_json'] ) );
-			$sectionDesign = $this->sanitizeSectionDesignPayload( $this->decodeJsonArray( $rawSectionDesign ) );
+		// Sections and Campaign items form one structural payload: items are
+		// positioned inside sections. Applying only one half would delete or
+		// reparent the other, so an unpaired payload is rejected before any write.
+		if ( ( null === $sections ) !== ( null === $products ) ) {
+			wp_die(
+				esc_html__( 'The Campaign editor submitted product sections and Campaign items separately. Reload the editor and try again.', 'now-campaign-storefronts' ),
+				esc_html__( 'Incomplete Campaign data', 'now-campaign-storefronts' ),
+				[ 'response' => 400, 'back_link' => true ]
+			);
+		}
+
+		// A paired payload must map every Campaign item to a submitted section.
+		// Remapping unknown keys to the first section would silently move items.
+		if ( null !== $sections ) {
+			$submittedSectionKeys = array_fill_keys( array_column( $sections, 'client_key' ), true );
+			foreach ( $products as $product ) {
+				if ( ! isset( $submittedSectionKeys[ $product['section_key'] ] ) ) {
+					wp_die(
+						esc_html__( 'A Campaign item references a product section that was not submitted. Reload the editor and try again.', 'now-campaign-storefronts' ),
+						esc_html__( 'Incomplete Campaign data', 'now-campaign-storefronts' ),
+						[ 'response' => 400, 'back_link' => true ]
+					);
+				}
+			}
+		}
+
+		$rawSectionDesign = $this->optionalJsonField( 'section_design_json' );
+		$sectionDesign    = null === $rawSectionDesign ? null : $this->sanitizeSectionDesignPayload( $this->decodeJsonArray( $rawSectionDesign ) );
+		if ( null !== $sectionDesign && null !== $sections ) {
 			foreach ( $sections as $index => &$section ) {
 				$clientKey = $section['client_key'];
 				$design = $sectionDesign[ $clientKey ] ?? $sectionDesign[ $index ] ?? [];
@@ -326,17 +362,20 @@ final class CampaignEditor {
 			unset( $section );
 		}
 
-		$mediaIds = null;
-		if ( isset( $_POST['campaign_media_ids'] ) ) {
-			$rawMediaIds = sanitize_text_field( wp_unslash( (string) $_POST['campaign_media_ids'] ) );
-			$mediaIds = $this->sanitizeMediaIdsPayload( $this->decodeJsonArray( $rawMediaIds ) );
-		}
+		$rawMediaIds = $this->optionalJsonField( 'campaign_media_ids' );
+		$mediaIds    = null === $rawMediaIds ? null : $this->sanitizeMediaIdsPayload( $this->decodeJsonArray( $rawMediaIds ) );
 
-		$design = null;
-		if ( isset( $_POST['campaign_design_json'] ) ) {
-			$rawDesign = sanitize_text_field( wp_unslash( (string) $_POST['campaign_design_json'] ) );
-			$decodedDesign = $this->decodeJsonArray( $rawDesign );
-			$design = Meta::sanitizeDesign( $decodedDesign );
+		$rawDesign = $this->optionalJsonField( 'campaign_design_json' );
+		$design    = null === $rawDesign ? null : Meta::sanitizeDesign( $this->decodeJsonArray( $rawDesign ) );
+
+		$startAt = $this->parseDate( sanitize_text_field( wp_unslash( $_POST['campaign_start_at'] ?? '' ) ) );
+		$endAt   = $this->parseDate( sanitize_text_field( wp_unslash( $_POST['campaign_end_at'] ?? '' ) ) );
+		if ( $startAt > 0 && $endAt > 0 && $startAt > $endAt ) {
+			wp_die(
+				esc_html__( 'The campaign end time must be after the start time.', 'now-campaign-storefronts' ),
+				esc_html__( 'Invalid campaign schedule', 'now-campaign-storefronts' ),
+				[ 'response' => 400, 'back_link' => true ]
+			);
 		}
 
 		try {
@@ -361,8 +400,8 @@ final class CampaignEditor {
 				throw new \RuntimeException( $updated->get_error_message() );
 			}
 
-			$this->updateMeta( $campaignId, Meta::START_AT, $this->parseDate( sanitize_text_field( wp_unslash( $_POST['campaign_start_at'] ?? '' ) ) ) );
-			$this->updateMeta( $campaignId, Meta::END_AT, $this->parseDate( sanitize_text_field( wp_unslash( $_POST['campaign_end_at'] ?? '' ) ) ) );
+			$this->updateMeta( $campaignId, Meta::START_AT, $startAt );
+			$this->updateMeta( $campaignId, Meta::END_AT, $endAt );
 			$this->updateMeta( $campaignId, Meta::ARCHIVED, isset( $_POST['campaign_archived'] ) ? 1 : 0 );
 			if ( null !== $mediaIds ) {
 				$this->updateMeta( $campaignId, Meta::MEDIA_IDS, $mediaIds );
@@ -371,21 +410,38 @@ final class CampaignEditor {
 				$this->updateMeta( $campaignId, Meta::DESIGN, $design );
 			}
 
-			$keyMap = $this->sectionService->save( $campaignId, $sections, false );
-			$fallbackSectionId = $keyMap ? (int) reset( $keyMap ) : $this->sectionService->ensureDefault( $campaignId );
-			$productInput = [];
-			foreach ( $products as $position => $product ) {
-				$sectionKey = $product['section_key'];
-				$productInput[] = [
-					'saleable_id'    => $product['saleable_id'],
-					'section_id'     => (int) ( $keyMap[ $sectionKey ] ?? $fallbackSectionId ),
-					'campaign_price' => $product['campaign_price'],
-					'campaign_copy'  => $product['campaign_copy'],
-					'status'         => $product['status'],
-					'display_order'  => $product['display_order'],
-				];
+			if ( null !== $sections ) {
+				$keyMap = $this->sectionService->save( $campaignId, $sections, false );
+				$productInput = [];
+				foreach ( $products as $product ) {
+					$sectionId = (int) ( $keyMap[ $product['section_key'] ] ?? 0 );
+					if ( $sectionId <= 0 ) {
+						throw new \RuntimeException( 'Campaign item section reference did not resolve.' );
+					}
+					$itemInput = [
+						'saleable_id'    => $product['saleable_id'],
+						'section_id'     => $sectionId,
+						'campaign_price' => $product['campaign_price'],
+						'campaign_copy'  => $product['campaign_copy'],
+						'status'         => $product['status'],
+						'display_order'  => $product['display_order'],
+					];
+					// An absent quota field preserves the stored remaining
+					// quantity. Only an explicit merchant edit may overwrite it,
+					// so a general Campaign save never resets concurrent sales.
+					if ( array_key_exists( 'remaining_quantity', $product ) ) {
+						$itemInput['remaining_quantity'] = $product['remaining_quantity'];
+					}
+					$productInput[] = $itemInput;
+				}
+				$this->campaignProductService->replace( $campaignId, $productInput, false, true );
+			} elseif ( null !== $sectionDesign ) {
+				foreach ( $this->sections->forCampaign( $campaignId ) as $index => $existingSection ) {
+					$clientKey = 'section-' . $existingSection->id;
+					$design = $sectionDesign[ $clientKey ] ?? $sectionDesign[ $index ] ?? [];
+					$this->sections->updateDesign( $existingSection->id, $campaignId, $design );
+				}
 			}
-			$this->campaignProductService->replace( $campaignId, $productInput, false );
 			$this->updateMeta( $campaignId, Meta::EDITOR_REVISION, $currentRevision + 1 );
 			$this->commitTransaction();
 		} catch ( \Throwable $error ) {
@@ -485,6 +541,8 @@ final class CampaignEditor {
 				'wooPriceHtml' => wc_price( (float) $product->get_price( 'edit' ) ),
 				'stockHtml' => wc_get_stock_html( $product ),
 				'campaignPrice' => wc_format_localized_price( rtrim( rtrim( wc_format_decimal( $row->campaignPrice, false ), '0' ), '.' ) ),
+				'remainingQuantity' => null === $row->remainingQuantity ? null : (string) $row->remainingQuantity,
+				'quotaReviewRequired' => $row->quotaReviewRequired,
 				'campaignCopy' => $row->campaignCopy,
 				'status' => $row->status,
 				'displayOrder' => $row->displayOrder,
@@ -495,12 +553,13 @@ final class CampaignEditor {
 			'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 			'nonce' => wp_create_nonce( self::AJAX_NONCE_ACTION ),
 			'campaignId' => $campaignId,
+			'remainingQuantityMax' => (string) self::MAX_REMAINING_QUANTITY,
 			'sections' => $sectionState,
 			'products' => $productState,
 			'layouts' => [
-				'quick_order' => [ 'label' => 'Quick Order', 'description' => __( 'Expand products and variation quantities for fast multi-item ordering.', 'now-campaign-storefronts' ) ],
-				'editorial' => [ 'label' => 'Editorial', 'description' => __( 'Prioritize larger imagery and copy for featured products.', 'now-campaign-storefronts' ) ],
-				'compact_grid' => [ 'label' => 'Compact Grid', 'description' => __( 'Use a compact card grid for add-ons and smaller items.', 'now-campaign-storefronts' ) ],
+				'quick_order' => [ 'label' => __( 'Quick Order', 'now-campaign-storefronts' ), 'description' => __( 'Expand products and variation quantities for fast multi-item ordering.', 'now-campaign-storefronts' ) ],
+				'editorial' => [ 'label' => __( 'Editorial', 'now-campaign-storefronts' ), 'description' => __( 'Prioritize larger imagery and copy for featured products.', 'now-campaign-storefronts' ) ],
+				'compact_grid' => [ 'label' => __( 'Compact Grid', 'now-campaign-storefronts' ), 'description' => __( 'Use a compact card grid for add-ons and smaller items.', 'now-campaign-storefronts' ) ],
 			],
 			'i18n' => [
 				'untitledSection' => __( 'Untitled product section', 'now-campaign-storefronts' ),
@@ -522,7 +581,16 @@ final class CampaignEditor {
 				'productLayout' => __( 'Product layout', 'now-campaign-storefronts' ),
 				'productLayoutHelp' => __( 'The layout applies to the entire section to keep its presentation consistent.', 'now-campaign-storefronts' ),
 				'products' => __( 'Products', 'now-campaign-storefronts' ),
-				'productAuthorityHelp' => __( 'Campaign items store only campaign price, campaign copy, and display status. WooCommerce remains authoritative for name, image, and stock.', 'now-campaign-storefronts' ),
+				'productAuthorityHelp' => __( 'Campaign items store only campaign price, remaining quantity, campaign copy, and display status. WooCommerce remains authoritative for name, image, and stock.', 'now-campaign-storefronts' ),
+				'remainingQuantity' => __( 'Remaining quantity', 'now-campaign-storefronts' ),
+				'remainingQuantityHelp' => __( 'Units this Campaign can still sell. Leave empty for no Campaign limit; enter 0 to mark it sold out. WooCommerce stock still applies.', 'now-campaign-storefronts' ),
+				'quotaReviewWarning' => __( 'This saved number came from the old cumulative sales limit. It is shown for reference only, and Campaign checkout stays blocked for this item until you explicitly confirm the remaining quantity.', 'now-campaign-storefronts' ),
+				'quotaReviewConfirm' => __( 'Confirm this remaining quantity', 'now-campaign-storefronts' ),
+				'invalidRemainingQuantity' => __( 'Remaining quantity must be a whole number of 0 or more, or empty for no Campaign limit. Review the highlighted Campaign item before saving.', 'now-campaign-storefronts' ),
+				/* translators: %s: Campaign product name. */
+				'quotaConfirmationRequired' => __( 'Review and confirm the remaining quantity for "%s" before saving this change.', 'now-campaign-storefronts' ),
+				'campaignPrice' => __( 'Campaign Price', 'now-campaign-storefronts' ),
+				'unlimited' => __( 'Unlimited', 'now-campaign-storefronts' ),
 				'displayStatus' => __( 'Display status', 'now-campaign-storefronts' ),
 				'visible' => __( 'Visible', 'now-campaign-storefronts' ),
 				'hidden' => __( 'Hidden', 'now-campaign-storefronts' ),
@@ -570,6 +638,25 @@ final class CampaignEditor {
 	}
 
 	/**
+	 * Read an optional JSON form field.
+	 *
+	 * A missing field or a blank value means the editor script never produced
+	 * the payload. Callers must preserve existing data in that case. Explicit
+	 * JSON such as [] or {} still passes through and clears the stored value.
+	 *
+	 * @return string|null Raw unslashed JSON, or null when not submitted.
+	 */
+	private function optionalJsonField( string $name ): ?string {
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- The save() handler verifies the editor nonce before calling this helper.
+		if ( ! isset( $_POST[ $name ] ) ) {
+			return null;
+		}
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.NonceVerification.Missing -- JSON is validated and sanitized by the caller; save() verifies the nonce.
+		$raw = wp_unslash( (string) $_POST[ $name ] );
+		return '' === trim( $raw ) ? null : $raw;
+	}
+
+	/**
 	 * Decode a JSON array string and validate its syntax and array shape.
 	 *
 	 * Note: This only validates JSON syntax and array structure. Callers must
@@ -582,28 +669,78 @@ final class CampaignEditor {
 		try {
 			$decoded = json_decode( $raw, true, 512, JSON_THROW_ON_ERROR );
 		} catch ( \JsonException ) {
-			wp_die(
-				esc_html__( 'The Campaign editor submitted invalid data. Reload the editor and try again.', 'now-campaign-storefronts' ),
-				esc_html__( 'Invalid Campaign data', 'now-campaign-storefronts' ),
-				[ 'response' => 400, 'back_link' => true ]
-			);
+			$this->invalidEditorDataDie();
 		}
 
 		if ( ! is_array( $decoded ) ) {
-			wp_die(
-				esc_html__( 'The Campaign editor submitted invalid data. Reload the editor and try again.', 'now-campaign-storefronts' ),
-				esc_html__( 'Invalid Campaign data', 'now-campaign-storefronts' ),
-				[ 'response' => 400, 'back_link' => true ]
-			);
+			$this->invalidEditorDataDie();
 		}
 
 		return $decoded;
 	}
 
 	/**
+	 * Decode a structural payload as a JSON list of row objects.
+	 *
+	 * Structural payloads must stay a list of non-empty objects. Decoding with
+	 * associative arrays would collapse an empty JSON object into the same
+	 * value as an empty list, so a malformed row could silently become an
+	 * explicit clear. Every row must instead be an object carrying the scalar
+	 * identity keys the editor serializer sends, and row values must stay
+	 * scalar so a nested array or object is never coerced into a field.
+	 *
+	 * @param string             $raw          Raw unslashed JSON string.
+	 * @param array<int, string> $requiredKeys Row keys that must hold a non-empty scalar.
+	 * @return list<array<string, mixed>>
+	 */
+	private function decodeJsonRows( string $raw, array $requiredKeys ): array {
+		try {
+			$decoded = json_decode( $raw, false, 512, JSON_THROW_ON_ERROR );
+		} catch ( \JsonException ) {
+			$this->invalidEditorDataDie();
+		}
+
+		if ( ! is_array( $decoded ) ) {
+			$this->invalidEditorDataDie();
+		}
+
+		$rows = [];
+		foreach ( $decoded as $row ) {
+			if ( ! $row instanceof \stdClass ) {
+				$this->invalidEditorDataDie();
+			}
+			$fields = get_object_vars( $row );
+			foreach ( $fields as $value ) {
+				if ( is_array( $value ) || $value instanceof \stdClass ) {
+					$this->invalidEditorDataDie();
+				}
+			}
+			foreach ( $requiredKeys as $key ) {
+				if ( ! isset( $fields[ $key ] ) || ! is_scalar( $fields[ $key ] ) || is_bool( $fields[ $key ] ) || '' === trim( (string) $fields[ $key ] ) ) {
+					$this->invalidEditorDataDie();
+				}
+			}
+			$rows[] = $fields;
+		}
+
+		return $rows;
+	}
+
+	/**
+	 * Terminate a save request whose submitted editor JSON is structurally invalid.
+	 */
+	private function invalidEditorDataDie(): never {
+		wp_die(
+			esc_html__( 'The Campaign editor submitted invalid data. Reload the editor and try again.', 'now-campaign-storefronts' ),
+			esc_html__( 'Invalid Campaign data', 'now-campaign-storefronts' ),
+			[ 'response' => 400, 'back_link' => true ]
+		);
+	}
+
+	/**
 	 * Sanitize sections JSON payload at request boundary.
 	 *
-	 * @param array<mixed> $decoded
+	 * @param list<array<string, mixed>> $decoded Rows already validated by decodeJsonRows().
 	 * @return list<array{id: int, client_key: string, title: string, description: string, image_id: int, layout: string, status: string, display_order: int, title_color?: string, copy_color?: string, cta_bg_color?: string, cta_text_color?: string}>
 	 */
 	private function sanitizeSectionsPayload( array $decoded ): array {
@@ -611,13 +748,9 @@ final class CampaignEditor {
 		$validLayouts = CampaignSection::layouts();
 
 		foreach ( $decoded as $position => $item ) {
-			if ( ! is_array( $item ) ) {
-				continue;
-			}
-
 			$row = [
 				'id'            => absint( $item['id'] ?? 0 ),
-				'client_key'    => sanitize_key( (string) ( $item['client_key'] ?? 'section-' . $position ) ),
+				'client_key'    => sanitize_key( (string) $item['client_key'] ),
 				'title'         => sanitize_text_field( (string) ( $item['title'] ?? '' ) ),
 				'description'   => wp_kses_post( (string) ( $item['description'] ?? '' ) ),
 				'image_id'      => absint( $item['image_id'] ?? 0 ),
@@ -641,28 +774,81 @@ final class CampaignEditor {
 	/**
 	 * Sanitize products JSON payload at request boundary.
 	 *
-	 * @param array<mixed> $decoded
-	 * @return list<array{saleable_id: int, section_key: string, campaign_price: string, campaign_copy: string, status: string, display_order: int}>
+	 * `remaining_quantity` is optional: an absent key preserves the stored
+	 * quantity, while an explicit null means unlimited and an explicit integer
+	 * is the new remaining quantity. Invalid quantities are rejected before any
+	 * write so a malformed edit never becomes unlimited or a negative number.
+	 *
+	 * @param list<array<string, mixed>> $decoded Rows already validated by decodeJsonRows().
+	 * @return list<array{saleable_id: int, section_key: string, campaign_price: string, campaign_copy: string, status: string, display_order: int, remaining_quantity?: int|null}>
 	 */
 	private function sanitizeProductsPayload( array $decoded ): array {
 		$sanitized = [];
 
 		foreach ( $decoded as $position => $item ) {
-			if ( ! is_array( $item ) ) {
-				continue;
-			}
-
-			$sanitized[] = [
+			$row = [
 				'saleable_id'    => absint( $item['saleable_id'] ?? 0 ),
-				'section_key'    => sanitize_key( (string) ( $item['section_key'] ?? '' ) ),
+				'section_key'    => sanitize_key( (string) $item['section_key'] ),
 				'campaign_price' => (string) wc_format_decimal( $item['campaign_price'] ?? '' ),
 				'campaign_copy'  => wp_kses_post( (string) ( $item['campaign_copy'] ?? '' ) ),
 				'status'         => 'paused' === (string) ( $item['status'] ?? 'active' ) ? 'paused' : 'active',
 				'display_order'  => isset( $item['display_order'] ) ? absint( $item['display_order'] ) : (int) $position,
 			];
+
+			if ( array_key_exists( 'remaining_quantity', $item ) ) {
+				$row['remaining_quantity'] = $this->sanitizeRemainingQuantity( $item['remaining_quantity'] );
+			}
+
+			$sanitized[] = $row;
 		}
 
 		return $sanitized;
+	}
+
+	/**
+	 * Validate one submitted Campaign remaining quantity.
+	 *
+	 * Explicit null is unlimited. Numbers must be whole, non-negative, and fit
+	 * the integer quantity domain; anything else (negative, fractional,
+	 * exponent notation, booleans, or out-of-domain values) is rejected.
+	 *
+	 * @param mixed $value Submitted row value.
+	 */
+	private function sanitizeRemainingQuantity( mixed $value ): ?int {
+		if ( null === $value ) {
+			return null;
+		}
+
+		if ( is_int( $value ) ) {
+			$quantity = $value;
+		} elseif ( is_string( $value ) && 1 === preg_match( '/^\d+$/', $value ) ) {
+			$digits = ltrim( $value, '0' );
+			$digits = '' === $digits ? '0' : $digits;
+			$max = (string) self::MAX_REMAINING_QUANTITY;
+			if ( strlen( $digits ) > strlen( $max ) || ( strlen( $digits ) === strlen( $max ) && strcmp( $digits, $max ) > 0 ) ) {
+				$this->invalidRemainingQuantityDie();
+			}
+			$quantity = (int) $digits;
+		} else {
+			$this->invalidRemainingQuantityDie();
+		}
+
+		if ( $quantity < 0 || $quantity > self::MAX_REMAINING_QUANTITY ) {
+			$this->invalidRemainingQuantityDie();
+		}
+
+		return $quantity;
+	}
+
+	/**
+	 * Terminate a save request whose submitted Campaign quantity is invalid.
+	 */
+	private function invalidRemainingQuantityDie(): never {
+		wp_die(
+			esc_html__( 'Remaining quantity must be a whole number of 0 or more, or empty for no Campaign limit. Reload the editor, review the Campaign item, and try again.', 'now-campaign-storefronts' ),
+			esc_html__( 'Invalid Campaign quantity', 'now-campaign-storefronts' ),
+			[ 'response' => 400, 'back_link' => true ]
+		);
 	}
 
 	/**
@@ -777,8 +963,20 @@ final class CampaignEditor {
 		if ( '' === $value ) {
 			return 0;
 		}
-		$date = \DateTimeImmutable::createFromFormat( 'Y-m-d\\TH:i', $value, wp_timezone() );
-		return $date instanceof \DateTimeImmutable ? $date->getTimestamp() : 0;
+		$date = \DateTimeImmutable::createFromFormat( '!Y-m-d\\TH:i', $value, wp_timezone() );
+		$errors = \DateTimeImmutable::getLastErrors();
+		if (
+			! $date instanceof \DateTimeImmutable
+			|| ( is_array( $errors ) && ( (int) $errors['warning_count'] > 0 || (int) $errors['error_count'] > 0 ) )
+			|| $date->format( 'Y-m-d\\TH:i' ) !== $value
+		) {
+			wp_die(
+				esc_html__( 'Enter a valid campaign start and end time.', 'now-campaign-storefronts' ),
+				esc_html__( 'Invalid campaign schedule', 'now-campaign-storefronts' ),
+				[ 'response' => 400, 'back_link' => true ]
+			);
+		}
+		return $date->getTimestamp();
 	}
 
 	private function formatTimestamp( int $timestamp ): string {

@@ -23,24 +23,32 @@ final class CampaignSectionRenderer {
 
 	public function render( int $campaignId ): string {
 		$products = $this->campaignProducts->forCampaign( $campaignId, true );
-		$sections = $this->sections->forCampaign( $campaignId, true );
-		if ( ! $products && ! $sections ) {
+		$allSections = $this->sections->forCampaign( $campaignId );
+		$sections = array_values( array_filter( $allSections, static fn( CampaignSection $section ): bool => $section->isActive() ) );
+		if ( ! $products && ! $allSections ) {
 			return '<div class="woocommerce-info">' . esc_html__( 'No campaign products are available yet.', 'now-campaign-storefronts' ) . '</div>';
 		}
 		if ( ! $sections ) {
+			if ( $allSections ) {
+				return '<div class="woocommerce-info">' . esc_html__( 'No campaign products are available yet.', 'now-campaign-storefronts' ) . '</div>';
+			}
 			$sections = [ new CampaignSection( 0, $campaignId, '', '', 0, CampaignSection::LAYOUT_QUICK_ORDER, 'active', 0 ) ];
 		}
 
+		$eligible = $this->sections->eligibleSections(
+			$campaignId,
+			array_map( static fn( CampaignProduct $product ): int => $product->sectionId, $products ),
+			$allSections
+		);
 		$bySection = [];
-		$knownSectionIds = [];
 		foreach ( $sections as $section ) {
-			$knownSectionIds[ $section->id ] = true;
 			$bySection[ $section->id ] = [];
 		}
-		$firstSectionId = $sections[0]->id;
 		foreach ( $products as $product ) {
-			$sectionId = isset( $knownSectionIds[ $product->sectionId ] ) ? $product->sectionId : $firstSectionId;
-			$bySection[ $sectionId ][] = $product;
+			if ( ! array_key_exists( $product->sectionId, $eligible ) ) {
+				continue;
+			}
+			$bySection[ $eligible[ $product->sectionId ] ][] = $product;
 		}
 
 		ob_start();
@@ -70,15 +78,15 @@ final class CampaignSectionRenderer {
 			<?php if ( $rows ) : ?>
 				<?php if ( CampaignSection::LAYOUT_QUICK_ORDER === $layout ) : ?>
 					<div class="nowcastf-purchase-list">
-						<?php foreach ( $rows as $row ) : $this->renderQuickOrderRow( $campaignId, $row ); endforeach; ?>
+						<?php foreach ( $rows as $row ) : $this->renderQuickOrderRow( $campaignId, $row, $section ); endforeach; ?>
 					</div>
 				<?php elseif ( CampaignSection::LAYOUT_EDITORIAL === $layout ) : ?>
 					<div class="nowcastf-editorial-list">
-						<?php foreach ( $rows as $row ) : $this->renderEditorialItem( $campaignId, $row ); endforeach; ?>
+						<?php foreach ( $rows as $row ) : $this->renderEditorialItem( $campaignId, $row, $section ); endforeach; ?>
 					</div>
 				<?php else : ?>
 					<div class="nowcastf-compact-grid">
-						<?php foreach ( $rows as $row ) : $this->renderCompactItem( $campaignId, $row ); endforeach; ?>
+						<?php foreach ( $rows as $row ) : $this->renderCompactItem( $campaignId, $row, $section ); endforeach; ?>
 					</div>
 				<?php endif; ?>
 			<?php endif; ?>
@@ -86,8 +94,8 @@ final class CampaignSectionRenderer {
 		<?php
 	}
 
-	private function renderQuickOrderRow( int $campaignId, CampaignProduct $row ): void {
-		$context = $this->productContext( $row );
+	private function renderQuickOrderRow( int $campaignId, CampaignProduct $row, CampaignSection $section ): void {
+		$context = $this->productContext( $row, $section );
 		if ( null === $context ) {
 			return;
 		}
@@ -109,7 +117,7 @@ final class CampaignSectionRenderer {
 						<span><?php esc_html_e( 'Quantity', 'now-campaign-storefronts' ); ?></span>
 						<div class="nowcastf-quantity">
 							<button type="button" data-woo-campaign-product-step="-1" aria-label="<?php esc_attr_e( 'Decrease quantity', 'now-campaign-storefronts' ); ?>">−</button>
-							<input type="number" min="1" step="1" value="1" inputmode="numeric" data-woo-campaign-qty aria-label="<?php esc_attr_e( 'Quantity', 'now-campaign-storefronts' ); ?>">
+							<input type="number" min="1" step="1" value="1" inputmode="numeric" data-woo-campaign-qty aria-label="<?php esc_attr_e( 'Quantity', 'now-campaign-storefronts' ); ?>"<?php echo null !== $context['remaining_quantity'] ? ' max="' . esc_attr( (string) $context['remaining_quantity'] ) . '"' : ''; ?>>
 							<button type="button" data-woo-campaign-product-step="1" aria-label="<?php esc_attr_e( 'Increase quantity', 'now-campaign-storefronts' ); ?>">+</button>
 						</div>
 					</div>
@@ -126,8 +134,8 @@ final class CampaignSectionRenderer {
 		<?php
 	}
 
-	private function renderEditorialItem( int $campaignId, CampaignProduct $row ): void {
-		$context = $this->productContext( $row );
+	private function renderEditorialItem( int $campaignId, CampaignProduct $row, CampaignSection $section ): void {
+		$context = $this->productContext( $row, $section );
 		if ( null === $context ) {
 			return;
 		}
@@ -142,14 +150,14 @@ final class CampaignSectionRenderer {
 					<?php if ( '' !== $context['stock_note'] ) : ?><div class="nowcastf-stock-note"><?php echo esc_html( $context['stock_note'] ); ?></div><?php endif; ?>
 				</div>
 				<?php $this->renderPrice( $context['base'], $context['campaign'], 'nowcastf-editorial-price' ); ?>
-				<div class="nowcastf-editorial-actions"><?php $this->renderPurchaseActions( $campaignId, $row->id, $context['available'], true ); ?></div>
+				<div class="nowcastf-editorial-actions"><?php $this->renderPurchaseActions( $campaignId, $row->id, $context['available'], true, $context['remaining_quantity'] ); ?></div>
 			</div>
 		</article>
 		<?php
 	}
 
-	private function renderCompactItem( int $campaignId, CampaignProduct $row ): void {
-		$context = $this->productContext( $row );
+	private function renderCompactItem( int $campaignId, CampaignProduct $row, CampaignSection $section ): void {
+		$context = $this->productContext( $row, $section );
 		if ( null === $context ) {
 			return;
 		}
@@ -162,13 +170,13 @@ final class CampaignSectionRenderer {
 				<?php if ( '' !== $context['copy'] ) : ?><p class="nowcastf-compact-copy"><?php echo esc_html( $context['copy'] ); ?></p><?php endif; ?>
 				<?php if ( '' !== $context['stock_note'] ) : ?><div class="nowcastf-stock-note"><?php echo esc_html( $context['stock_note'] ); ?></div><?php endif; ?>
 				<?php $this->renderPrice( $context['base'], $context['campaign'], 'nowcastf-compact-price' ); ?>
-				<div class="nowcastf-compact-actions"><?php $this->renderPurchaseActions( $campaignId, $row->id, $context['available'], true ); ?></div>
+				<div class="nowcastf-compact-actions"><?php $this->renderPurchaseActions( $campaignId, $row->id, $context['available'], true, $context['remaining_quantity'] ); ?></div>
 			</div>
 		</article>
 		<?php
 	}
 
-	private function renderPurchaseActions( int $campaignId, int $campaignProductId, bool $available, bool $compact = false ): void {
+	private function renderPurchaseActions( int $campaignId, int $campaignProductId, bool $available, bool $compact = false, ?int $remaining = null ): void {
 		if ( ! $available ) {
 			echo '<span class="nowcastf-sold-out">' . esc_html__( 'Sold out', 'now-campaign-storefronts' ) . '</span>';
 			return;
@@ -177,7 +185,7 @@ final class CampaignSectionRenderer {
 		<div class="nowcastf-purchase-controls<?php echo $compact ? ' is-compact' : ''; ?>">
 			<div class="nowcastf-quantity">
 				<button type="button" data-woo-campaign-product-step="-1" aria-label="<?php esc_attr_e( 'Decrease quantity', 'now-campaign-storefronts' ); ?>">−</button>
-				<input type="number" min="1" step="1" value="1" inputmode="numeric" data-woo-campaign-qty aria-label="<?php esc_attr_e( 'Quantity', 'now-campaign-storefronts' ); ?>">
+				<input type="number" min="1" step="1" value="1" inputmode="numeric" data-woo-campaign-qty aria-label="<?php esc_attr_e( 'Quantity', 'now-campaign-storefronts' ); ?>"<?php echo null !== $remaining ? ' max="' . esc_attr( (string) $remaining ) . '"' : ''; ?>>
 				<button type="button" data-woo-campaign-product-step="1" aria-label="<?php esc_attr_e( 'Increase quantity', 'now-campaign-storefronts' ); ?>">+</button>
 			</div>
 			<button type="button" class="button alt woo-campaign-add-to-cart" data-campaign-id="<?php echo esc_attr( (string) $campaignId ); ?>" data-campaign-product-id="<?php echo esc_attr( (string) $campaignProductId ); ?>">
@@ -198,8 +206,8 @@ final class CampaignSectionRenderer {
 		<?php
 	}
 
-	private function productContext( CampaignProduct $row ): ?array {
-		return $this->presentation->resolve( $row );
+	private function productContext( CampaignProduct $row, CampaignSection $section ): ?array {
+		return $this->presentation->resolve( $row, $section );
 	}
 
 	private function attachmentImage( int $imageId, string $size, string $class ): string {

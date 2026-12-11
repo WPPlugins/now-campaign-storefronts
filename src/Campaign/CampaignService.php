@@ -14,28 +14,21 @@ final class CampaignService {
 	}
 
 	public function statusLabel( int $campaignId ): string {
-		$post = $this->campaigns->find( $campaignId );
-		if ( ! $post ) {
-			return 'missing';
-		}
-		if ( (bool) get_post_meta( $campaignId, Meta::ARCHIVED, true ) ) {
-			return 'archived';
-		}
-		if ( 'auto-draft' === $post->post_status ) {
-			return 'draft';
-		}
-		if ( 'publish' !== $post->post_status ) {
-			return $post->post_status;
-		}
-		$now = time();
-		$start = (int) get_post_meta( $campaignId, Meta::START_AT, true );
-		$end = (int) get_post_meta( $campaignId, Meta::END_AT, true );
-		if ( $start > 0 && $now < $start ) {
-			return 'scheduled';
-		}
-		if ( $end > 0 && $now > $end ) {
-			return 'expired';
-		}
-		return 'active';
+		return (string) $this->campaigns->state( $campaignId )['status'];
+	}
+
+	public function statusText( string $status ): string {
+		$labels = [
+			'active'    => __( 'Active', 'now-campaign-storefronts' ),
+			'scheduled' => __( 'Scheduled', 'now-campaign-storefronts' ),
+			'expired'   => __( 'Ended', 'now-campaign-storefronts' ),
+			'paused'    => __( 'Paused', 'now-campaign-storefronts' ),
+			'archived'  => __( 'Paused', 'now-campaign-storefronts' ),
+			'invalid'   => __( 'Invalid schedule', 'now-campaign-storefronts' ),
+			'draft'     => __( 'Draft', 'now-campaign-storefronts' ),
+			'pending'   => __( 'Pending review', 'now-campaign-storefronts' ),
+			'private'   => __( 'Private', 'now-campaign-storefronts' ),
+		];
+		return $labels[ $status ] ?? ucfirst( str_replace( '-', ' ', $status ) );
 	}
 }

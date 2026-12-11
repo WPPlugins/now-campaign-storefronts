@@ -5,6 +5,7 @@ namespace Bboyfan\NowCampaignStorefronts\Pricing;
 use Bboyfan\NowCampaignStorefronts\Campaign\CampaignRepository;
 use Bboyfan\NowCampaignStorefronts\CampaignProduct\CampaignProduct;
 use Bboyfan\NowCampaignStorefronts\CampaignProduct\Repository;
+use Bboyfan\NowCampaignStorefronts\CampaignSection\Repository as SectionRepository;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -14,6 +15,7 @@ final class CampaignPriceResolver {
 	public function __construct(
 		private CampaignRepository $campaigns,
 		private Repository $campaignProducts,
+		private SectionRepository $sections,
 	) {}
 
 	public function resolve( int $campaignId, int $campaignProductId, int $productId, int $variationId ): ?CampaignProduct {
@@ -25,6 +27,10 @@ final class CampaignPriceResolver {
 			return null;
 		}
 		if ( $item->productId !== $productId || $item->variationId !== $variationId ) {
+			return null;
+		}
+		$eligible = $this->sections->eligibleSections( $item->campaignId, [ $item->sectionId ] );
+		if ( ! array_key_exists( $item->sectionId, $eligible ) ) {
 			return null;
 		}
 		return $item;

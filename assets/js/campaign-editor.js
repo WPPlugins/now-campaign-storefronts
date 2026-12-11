@@ -10,6 +10,14 @@
   var targetSectionKey = null;
   var pickerItems = [];
   var draggedSectionKey = null;
+  var MAX_REMAINING_QUANTITY = String(config.remainingQuantityMax || '9223372036854775807');
+
+  products.forEach(function (product) {
+    if (product.remainingQuantity === undefined) product.remainingQuantity = null;
+    product.remainingQuantityInitial = product.remainingQuantity === null ? null : String(product.remainingQuantity);
+    product.quotaReviewRequired = product.quotaReviewRequired === true;
+    product.quotaConfirmed = false;
+  });
 
   function uid(prefix) {
     return prefix + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
@@ -81,6 +89,7 @@
         '<div class="nowcastf-section-fields">' +
           '<label><span>' + escapeHtml(config.i18n.sectionTitle || 'Section title') + '</span><input type="text" value="' + escapeHtml(section.title) + '" data-section-title placeholder="' + escapeHtml(config.i18n.sectionTitlePlaceholder || 'For example: Mix and match fragrances') + '"></label>' +
           '<label class="wide"><span>' + escapeHtml(config.i18n.sectionDescription || 'Section description') + '</span><textarea rows="3" data-section-description placeholder="' + escapeHtml(config.i18n.sectionDescriptionPlaceholder || 'Describe this product section, offer, or purchase guidance.') + '">' + escapeHtml(section.description) + '</textarea></label>' +
+          '<label><span>' + escapeHtml(config.i18n.displayStatus || 'Display status') + '</span><select data-section-status><option value="active"' + (section.status !== 'paused' ? ' selected' : '') + '>' + escapeHtml(config.i18n.visible || 'Visible') + '</option><option value="paused"' + (section.status === 'paused' ? ' selected' : '') + '>' + escapeHtml(config.i18n.hidden || 'Hidden') + '</option></select></label>' +
           '<div class="nowcastf-section-image-field"><span>' + escapeHtml(config.i18n.sectionImage || 'Section image') + '</span><div class="nowcastf-section-image-preview" data-section-image-preview>' + image + '</div><div><button type="button" class="button" data-section-image-select>' + escapeHtml(config.i18n.selectImage || 'Select image') + '</button>' + (section.imageId ? ' <button type="button" class="button-link-delete" data-section-image-remove>' + escapeHtml(config.i18n.remove || 'Remove') + '</button>' : '') + '</div></div>' +
         '</div>' +
         '<div class="nowcastf-layout-picker"><div class="nowcastf-subheading"><strong>' + escapeHtml(config.i18n.productLayout || 'Product layout') + '</strong><span>' + escapeHtml(config.i18n.productLayoutHelp || 'The layout applies to the entire section to keep its presentation consistent.') + '</span></div><div class="nowcastf-layout-options">' + layoutHtml + '</div></div>' +
@@ -99,6 +108,13 @@
     var image = product.image ? '<img src="' + escapeHtml(product.image) + '" alt="">' : '<span class="dashicons dashicons-format-image"></span>';
     var variation = product.variationName ? '<span class="nowcastf-product-variation">' + escapeHtml(product.variationName) + '</span>' : '<span class="nowcastf-product-variation">Simple product</span>';
     var sku = product.sku ? '<code>SKU ' + escapeHtml(product.sku) + '</code>' : '';
+    var quotaValue = product.remainingQuantity === null || product.remainingQuantity === undefined ? '' : String(product.remainingQuantity);
+    var quotaHelp = product.quotaReviewRequired
+      ? '<small style="color:#b42318">' + escapeHtml(config.i18n.quotaReviewWarning || 'This saved number came from the old cumulative sales limit. It is shown for reference only, and Campaign checkout stays blocked for this item until you explicitly confirm the remaining quantity.') + '</small>'
+      : '<small>' + escapeHtml(config.i18n.remainingQuantityHelp || 'Units this Campaign can still sell. Leave empty for no Campaign limit; enter 0 to mark it sold out. WooCommerce stock still applies.') + '</small>';
+    var quotaReview = product.quotaReviewRequired
+      ? '<label class="nowcastf-quota-review"><input type="checkbox" data-product-quota-confirm' + (product.quotaConfirmed ? ' checked' : '') + '> ' + escapeHtml(config.i18n.quotaReviewConfirm || 'Confirm this remaining quantity') + '</label>'
+      : '';
     return '<div class="nowcastf-editor-product" data-saleable-id="' + Number(product.saleableId) + '">' +
       '<div class="nowcastf-editor-product-main">' +
         '<div class="nowcastf-editor-product-image">' + image + '</div>' +
@@ -106,10 +122,12 @@
         '<div class="nowcastf-editor-product-reference"><span>Woo price</span><strong>' + (product.wooPriceHtml || '') + '</strong><div class="nowcastf-stock-html">' + (product.stockHtml || '') + '</div></div>' +
       '</div>' +
       '<div class="nowcastf-editor-product-fields">' +
-        '<label><span>Campaign Price</span><input type="text" class="wc_input_price" inputmode="decimal" value="' + escapeHtml(product.campaignPrice) + '" data-product-price required><small data-saving-preview>' + savingsText(product.wooPrice, product.campaignPrice) + '</small></label>' +
+        '<label><span>' + escapeHtml(config.i18n.campaignPrice) + '</span><input type="text" class="wc_input_price" inputmode="decimal" value="' + escapeHtml(product.campaignPrice) + '" data-product-price required><small data-saving-preview>' + savingsText(product.wooPrice, product.campaignPrice) + '</small></label>' +
+        '<label class="wide"><span>' + escapeHtml(config.i18n.remainingQuantity || 'Remaining quantity') + '</span><input type="text" inputmode="numeric" autocomplete="off" value="' + escapeHtml(quotaValue) + '" data-product-limit placeholder="' + escapeHtml(config.i18n.unlimited || 'Unlimited') + '">' + quotaHelp + '</label>' +
         '<label><span>' + escapeHtml(config.i18n.displayStatus || 'Display status') + '</span><select data-product-status><option value="active"' + (product.status === 'active' ? ' selected' : '') + '>' + escapeHtml(config.i18n.visible || 'Visible') + '</option><option value="paused"' + (product.status === 'paused' ? ' selected' : '') + '>' + escapeHtml(config.i18n.hidden || 'Hidden') + '</option></select></label>' +
         '<label class="wide"><span>' + escapeHtml(config.i18n.campaignProductCopy || 'Campaign product copy') + '</span><textarea rows="2" data-product-copy placeholder="' + escapeHtml(config.i18n.campaignProductCopyPlaceholder || 'Used only in this campaign and does not change the WooCommerce product description.') + '">' + escapeHtml(product.campaignCopy || '') + '</textarea></label>' +
       '</div>' +
+      quotaReview +
       '<div class="nowcastf-editor-product-footer">' +
         '<label>' + escapeHtml(config.i18n.moveTo || 'Move to') + ' <select data-product-section>' + sectionOptions + '</select></label>' +
         '<div><button type="button" class="button-link" data-product-move="up"' + (index === 0 ? ' disabled' : '') + '><span class="dashicons dashicons-arrow-up-alt2"></span></button><button type="button" class="button-link" data-product-move="down"' + (index === total - 1 ? ' disabled' : '') + '><span class="dashicons dashicons-arrow-down-alt2"></span></button><button type="button" class="button-link-delete" data-product-remove><span class="dashicons dashicons-trash"></span> ' + escapeHtml(config.i18n.remove || 'Remove') + '</button></div>' +
@@ -211,7 +229,7 @@
         '<span class="nowcastf-picker-item-name"><strong>' + escapeHtml(item.variationName || item.productName) + '</strong><small>' + (item.sku ? 'SKU ' + escapeHtml(item.sku) : (data.type === 'simple' ? 'Simple product' : 'Variation')) + '</small></span>' +
         '<span class="nowcastf-picker-item-stock">' + (item.stockHtml || '') + '</span>' +
         '<span class="nowcastf-picker-item-price">' + (item.wooPriceHtml || '') + '</span>' +
-        '<label class="nowcastf-picker-campaign-price">Campaign Price<input type="text" class="wc_input_price" inputmode="decimal" value="' + escapeHtml(item.wooPrice) + '" data-picker-price' + disabled + '></label>' +
+        '<label class="nowcastf-picker-campaign-price">' + escapeHtml(config.i18n.campaignPrice) + '<input type="text" class="wc_input_price" inputmode="decimal" value="' + escapeHtml(item.wooPrice) + '" data-picker-price' + disabled + '></label>' +
         (isExisting ? '<span class="nowcastf-picker-existing">Already added</span>' : '') +
       '</label>';
     }).join('');
@@ -253,6 +271,10 @@
         wooPriceHtml: item.wooPriceHtml || '',
         stockHtml: item.stockHtml || '',
         campaignPrice: price || item.wooPrice,
+        remainingQuantity: null,
+        remainingQuantityInitial: null,
+        quotaReviewRequired: false,
+        quotaConfirmed: false,
         campaignCopy: '',
         status: 'active',
         displayOrder: productsForSection(targetSectionKey).length
@@ -275,6 +297,39 @@
     frame.open();
   }
 
+  function canonicalQuantity(text) {
+    return text.replace(/^0+(?=\d)/, '');
+  }
+
+  function exceedsRemainingBound(digits) {
+    var max = canonicalQuantity(MAX_REMAINING_QUANTITY);
+    return digits.length > max.length || (digits.length === max.length && digits > max);
+  }
+
+  function normalizedQuantity(product) {
+    var raw = product.remainingQuantity;
+    var text = raw === null || raw === undefined ? '' : String(raw).trim();
+    if (text === '') return { valid: true, value: null };
+    if (!/^\d+$/.test(text)) return { valid: false };
+    var value = canonicalQuantity(text);
+    if (exceedsRemainingBound(value)) return { valid: false };
+    return { valid: true, value: value };
+  }
+
+  function quotaIntent(product) {
+    var quantity = normalizedQuantity(product);
+    if (!quantity.valid) return { error: 'invalid' };
+    var initial = product.remainingQuantityInitial === null || product.remainingQuantityInitial === undefined ? null : String(product.remainingQuantityInitial);
+    if (product.quotaReviewRequired) {
+      // A migrated historical number stays untrusted until the merchant
+      // explicitly confirms it, even when the confirmed value is unchanged.
+      if (product.quotaConfirmed) return { include: true, value: quantity.value };
+      if (quantity.value !== initial) return { error: 'confirm' };
+      return { include: false };
+    }
+    return quantity.value !== initial ? { include: true, value: quantity.value } : { include: false };
+  }
+
   function serialize() {
     syncOrder();
     $('#nowcastf-sections-json, #woo-campaign-sections-json').val(JSON.stringify(sections.map(function (section, index) {
@@ -290,19 +345,31 @@
       };
     })));
     var serializedProducts = [];
+    var problem = null;
     sections.forEach(function (section) {
       productsForSection(section.clientKey).forEach(function (product, index) {
-        serializedProducts.push({
+        var quota = quotaIntent(product);
+        if (quota.error && !problem) problem = { product: product, kind: quota.error };
+        if (problem) return;
+        var row = {
           saleable_id: Number(product.saleableId),
           section_key: section.clientKey,
           campaign_price: String(product.campaignPrice || ''),
           campaign_copy: product.campaignCopy || '',
           status: product.status || 'active',
           display_order: index
-        });
+        };
+        // Omit the field unless the merchant changed it; absent preserves the
+        // stored remaining quantity through unrelated Campaign saves.
+        if (quota.include) row.remaining_quantity = quota.value;
+        serializedProducts.push(row);
       });
     });
+    if (problem) {
+      return problem;
+    }
     $('#nowcastf-products-json, #woo-campaign-products-json').val(JSON.stringify(serializedProducts));
+    return null;
   }
 
   $(document).on('click', '[data-woo-campaign-add-section]', addSection);
@@ -314,6 +381,7 @@
   });
   $(document).on('input', '[data-section-description]', function () { var section = sectionByKey($(this).closest('[data-section-key]').attr('data-section-key')); if (section) section.description = this.value; });
   $(document).on('change', '[data-section-layout]', function () { var section = sectionByKey($(this).closest('[data-section-key]').attr('data-section-key')); if (section) section.layout = this.value; render(); });
+  $(document).on('change', '[data-section-status]', function () { var section = sectionByKey($(this).closest('[data-section-key]').attr('data-section-key')); if (section) section.status = this.value === 'paused' ? 'paused' : 'active'; });
   $(document).on('click', '[data-section-image-select]', function () { selectSectionImage($(this).closest('[data-section-key]').attr('data-section-key')); });
   $(document).on('click', '[data-section-image-remove]', function () { var section = sectionByKey($(this).closest('[data-section-key]').attr('data-section-key')); if (section) { section.imageId = 0; section.imageUrl = ''; render(); } });
   $(document).on('click', '[data-section-remove]', function () { removeSection($(this).closest('[data-section-key]').attr('data-section-key')); });
@@ -324,6 +392,22 @@
     var saleableId = Number($(this).closest('[data-saleable-id]').attr('data-saleable-id'));
     var product = products.find(function (item) { return Number(item.saleableId) === saleableId; });
     if (product) { product.campaignPrice = this.value; $(this).siblings('[data-saving-preview]').text(savingsText(product.wooPrice, this.value)); }
+  });
+  $(document).on('input', '[data-product-limit]', function () {
+    var id = Number($(this).closest('[data-saleable-id]').attr('data-saleable-id'));
+    var product = products.find(function (item) { return Number(item.saleableId) === id; });
+    if (!product) return;
+    product.remainingQuantity = this.value;
+    var $confirm = $(this).closest('[data-saleable-id]').find('[data-product-quota-confirm]');
+    if (product.quotaReviewRequired && product.quotaConfirmed && $confirm.length) {
+      product.quotaConfirmed = false;
+      $confirm.prop('checked', false);
+    }
+  });
+  $(document).on('change', '[data-product-quota-confirm]', function () {
+    var id = Number($(this).closest('[data-saleable-id]').attr('data-saleable-id'));
+    var product = products.find(function (item) { return Number(item.saleableId) === id; });
+    if (product) product.quotaConfirmed = this.checked;
   });
   $(document).on('input', '[data-product-copy]', function () { var id = Number($(this).closest('[data-saleable-id]').attr('data-saleable-id')); var product = products.find(function (item) { return Number(item.saleableId) === id; }); if (product) product.campaignCopy = this.value; });
   $(document).on('change', '[data-product-status]', function () { var id = Number($(this).closest('[data-saleable-id]').attr('data-saleable-id')); var product = products.find(function (item) { return Number(item.saleableId) === id; }); if (product) product.status = this.value; });
@@ -353,7 +437,20 @@
     var moved = sections.splice(from, 1)[0]; sections.splice(to, 0, moved); render();
   });
 
-  $('#nowcastf-editor-form, #woo-campaign-editor-form').on('submit', serialize);
+  $('#nowcastf-editor-form, #woo-campaign-editor-form').on('submit', function (event) {
+    var problem = serialize();
+    if (!problem) return;
+    event.preventDefault();
+    var message = problem.kind === 'confirm'
+      ? (config.i18n.quotaConfirmationRequired || 'Review and confirm the remaining quantity for "%s" before saving this change.').replace('%s', problem.product.productName || '')
+      : (config.i18n.invalidRemainingQuantity || 'Remaining quantity must be a whole number of 0 or more, or empty for no Campaign limit. Review the highlighted Campaign item before saving.');
+    window.alert(message);
+    var $row = $('.nowcastf-editor-product[data-saleable-id="' + Number(problem.product.saleableId) + '"]').first();
+    if (!$row.length) return;
+    $row.addClass('is-quota-invalid')[0].scrollIntoView({ block: 'center' });
+    var $target = problem.kind === 'confirm' ? $row.find('[data-product-quota-confirm]') : $row.find('[data-product-limit]');
+    if ($target.length) $target.trigger('focus');
+  });
 
   render();
   $(document.body).trigger('wc-enhanced-select-init');

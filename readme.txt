@@ -2,8 +2,8 @@
 Contributors: bboyfan
 Tags: woocommerce, group buy, bulk discount, influencer, landing page
 Requires at least: 6.5
-Tested up to: 7.1
-Stable tag: 1.4.6
+Tested up to: 7.2
+Stable tag: 1.4.7
 Requires PHP: 8.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -26,6 +26,8 @@ NOW Campaign Storefronts is an independent open-source project and is not an off
 **Key Features:**
 
 * **Campaign-Specific Pricing**: Set special pricing for any WooCommerce product or variation — your catalog prices stay unchanged.
+* **Campaign Quantity Limits**: Give any campaign product its own quantity limit with cart, checkout, legacy order and HPOS enforcement.
+* **Pause Campaign Sales**: Pause an entire campaign immediately while preserving its history, attribution, and reports.
 * **Mix-and-Match Bulk Quantity Discounts**: Tiered percentage discounts based on total items purchased across the campaign. Customers mix any products to reach the next tier.
 * **One-Click Campaign Duplication**: Duplicate any campaign with all sections, products, bulk pricing, and visual styling preserved under fresh internal IDs.
 * **Three Dedicated Storefront Layouts**: Quick Order, Editorial, and Compact layouts, fully responsive for desktop and mobile.
@@ -109,7 +111,7 @@ Yes. Campaign Bulk Pricing lets you set tiered percentage discounts based on the
 
 = Can I share sales reports with influencers without exposing customer data? =
 
-Yes. External campaign reports are designed around aggregate sales metrics and product performance. They show net revenue, paid orders, units, refunds, and per-product breakdown — but never expose customer names, email addresses, phone numbers, addresses, or order numbers.
+Yes. External campaign reports are designed around aggregate sales metrics and product performance. They show net revenue, paid orders, cancelled and refunded order counts, units, refunds, and per-product breakdown — but never expose customer names, email addresses, phone numbers, addresses, or order numbers.
 
 = Does NOW Campaign Storefronts replace WooCommerce products or inventory? =
 
@@ -163,6 +165,34 @@ No. External reports are designed around aggregate sales metrics and product per
 4. Password-protected live sales report for influencer collaboration — revenue, orders, refunds, and product breakdown.
 
 == Changelog ==
+
+= Unreleased =
+* Campaign quantity now means remaining units: blank is unlimited, and zero is sold out.
+* Checkout keeps per-line quota evidence, including units accepted while a Campaign was unlimited; a later quota edit does not retroactively charge them.
+* Pending checkout retries and order-pay revalidate every current line. Cancellation restores only the active debit, and a late payment re-acquires only released debit evidence, so historical orders are not retro-debited.
+* Order lines are rebound after WooCommerce rebuilds them only by the exact cart identity and Campaign product; unmatched holds release their active debit once and never transfer refund evidence.
+* A released order item save does not reacquire quota. Saving other Campaign changes preserves the current remaining quantity; removing and re-adding an item keeps its quota.
+* Legacy positive sales limits require a merchant to confirm the current remaining quantity before checkout.
+
+= 1.4.7 =
+* Added per-Campaign-product quantity limits with cart, checkout, Store API, legacy order and HPOS enforcement.
+* Added immediate pause/resume controls for campaign sales while preserving historical attribution.
+* Added cancelled and refunded order counts to campaign reports.
+* Fixed Campaign order lookup on legacy WooCommerce order storage by avoiding unsupported order meta queries.
+* Fixed Campaign Editor section rendering and optional JSON saves; incomplete section/product saves no longer change existing assignments.
+* Fixed invalid campaign schedule dates being silently accepted.
+* Orphaned campaign products fall back to the first active section and remain unavailable when all sections are paused.
+* Fixed paused and cross-Campaign sections rendering or remaining purchasable.
+* Paused Campaigns now block existing cart and Store API checkout.
+* Bricks Campaign Products Query now follows Campaign lifecycle and section visibility.
+* Campaign report date and time filters consistently use the store timezone for local inputs.
+* Campaign Price in the editor and variation picker is now translatable.
+* Batched campaign order reads for stock and reports using a stable ID cursor instead of offset pagination.
+* Campaign report pending orders remain an all-time Campaign count; refunded orders include partial and quantity-only refunds.
+* Campaign report summary and product performance share one paid-order traversal.
+* Added cancelled and refunded order counts to the admin report summary.
+* Reduced repeated campaign product list queries.
+* Added local WP-CLI integration coverage for stock, pause, section and report behavior.
 
 = 1.4.6 =
 * Fix admin and storefront styles after the NOW runtime prefix migration.

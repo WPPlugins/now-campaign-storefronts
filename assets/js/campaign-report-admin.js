@@ -37,12 +37,18 @@
     var root = document.querySelector('.nowcastf-editor-metrics, .woo-campaign-editor-metrics');
     if (!root || root.dataset.reportEnhanced === '1') return;
     root.dataset.reportEnhanced = '1';
+    var hasMetric = function (label) {
+      return Array.prototype.some.call(root.querySelectorAll('span'), function (node) {
+        return node.textContent.trim() === label;
+      });
+    };
     [
-      ['Average order', cfg.summary.averageOrder || ''],
-      ['Pending orders', String(cfg.summary.pendingOrders || 0)],
-      ['Campaign subtotal', cfg.summary.campaignSubtotal || ''],
-      ['Refunded units', String(cfg.summary.refundedUnits || 0)]
+      [cfg.i18n.averageOrder, cfg.summary.averageOrder || ''],
+      [cfg.i18n.pendingOrders, String(cfg.summary.pendingOrders || 0)],
+      [cfg.i18n.campaignSubtotal, cfg.summary.campaignSubtotal || ''],
+      [cfg.i18n.refundedUnits, String(cfg.summary.refundedUnits || 0)]
     ].forEach(function (item) {
+      if (hasMetric(item[0])) return;
       var box = el('div');
       box.appendChild(el('span', '', item[0]));
       var strong = el('strong');

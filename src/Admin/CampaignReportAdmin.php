@@ -73,6 +73,10 @@ final class CampaignReportAdmin {
 					'saved'                => __( 'Report settings saved.', 'now-campaign-storefronts' ),
 					'copied'               => __( 'Link copied.', 'now-campaign-storefronts' ),
 					'passwordCopied'       => __( 'Password copied.', 'now-campaign-storefronts' ),
+					'averageOrder'         => __( 'Average order', 'now-campaign-storefronts' ),
+					'pendingOrders'        => __( 'Pending orders', 'now-campaign-storefronts' ),
+					'campaignSubtotal'     => __( 'Campaign subtotal', 'now-campaign-storefronts' ),
+					'refundedUnits'        => __( 'Refunded units', 'now-campaign-storefronts' ),
 				],
 			]
 		);
